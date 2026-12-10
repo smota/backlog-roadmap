@@ -143,7 +143,7 @@ def test_mermaid_label_escaping(tmp_path):
     write(tmp_path, "a.md", text)
     out = to_mermaid(load_board(tmp_path))
     line = next(l for l in out.splitlines() if '["' in l)
-    assert "#quot;hi#quot; #lt;b#gt;#amp;amp; #351#lt;/b#gt;" in line
+    assert "#quot;hi#quot; #lt;b#gt;#amp;amp; #35;1#lt;/b#gt;" in line
     body = line.split('["', 1)[1].rsplit('"]', 1)[0]
     assert '"' not in body and "<b>" not in body
 
