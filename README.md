@@ -32,20 +32,20 @@ Output of `backlog-roadmap mermaid tests/fixtures/sample/backlog` (a synthetic b
 
 ```mermaid
 flowchart TD
-  t_DEMO_1["DEMO-1: Plan launch<br/>In Progress"]:::inprogress
-  t_DEMO_1_1["DEMO-1.1: Draft scope<br/>Done"]:::done
-  t_DEMO_1_2["DEMO-1.2: Build core<br/>To Do"]:::todo
-  t_DEMO_2["DEMO-2: Write docs<br/>To Do"]:::todo
-  t_DEMO_3["DEMO-3: Ship release<br/>To Do"]:::todo
-  t_DEMO_4["DEMO-4: Orphan task<br/>To Do"]:::todo
-  t_DEMO_0["DEMO-0: Kickoff<br/>Done [completed]"]:::done
-  t_DEMO_1_1 --> t_DEMO_1_2
-  t_DEMO_0 --> t_DEMO_1_2
-  t_DEMO_1_2 --> t_DEMO_2
-  t_DEMO_2 --> t_DEMO_3
-  t_DEMO_1_2 --> t_DEMO_3
-  t_DEMO_1 -.-> t_DEMO_1_1
-  t_DEMO_1 -.-> t_DEMO_1_2
+  t1["DEMO-1: Plan launch<br/>In Progress"]:::inprogress
+  t2["DEMO-1.1: Draft scope<br/>Done"]:::done
+  t3["DEMO-1.2: Build core<br/>To Do"]:::todo
+  t4["DEMO-2: Write docs<br/>To Do"]:::todo
+  t5["DEMO-3: Ship release<br/>To Do"]:::todo
+  t6["DEMO-4: Orphan task<br/>To Do"]:::todo
+  t0["DEMO-0: Kickoff<br/>Done [completed]"]:::done
+  t2 --> t3
+  t0 --> t3
+  t3 --> t4
+  t4 --> t5
+  t3 --> t5
+  t1 -.-> t2
+  t1 -.-> t3
   classDef done fill:#d4edda,stroke:#2e7d32,color:#000
   classDef inprogress fill:#cfe2ff,stroke:#1565c0,color:#000
   classDef todo fill:#fff3cd,stroke:#b8860b,color:#000
