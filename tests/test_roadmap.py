@@ -139,11 +139,8 @@ def test_mermaid_ids_injective(tmp_path):
 
 
 def test_mermaid_label_escaping(tmp_path):
-    write(tmp_path, "a.md", "---
-id: X-1
-title: 'say \"hi\" <b>&amp; #1</b>'
----
-")
+    text = "---\nid: X-1\ntitle: 'say \"hi\" <b>&amp; #1</b>'\n---\n"
+    write(tmp_path, "a.md", text)
     out = to_mermaid(load_board(tmp_path))
     line = next(l for l in out.splitlines() if '["' in l)
     assert "#quot;hi#quot; #lt;b#gt;#amp;amp; #351#lt;/b#gt;" in line
