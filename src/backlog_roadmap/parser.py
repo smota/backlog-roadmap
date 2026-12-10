@@ -24,6 +24,8 @@ def _as_list(value: Any) -> list[Any]:
         return []
     if isinstance(value, (list, tuple)):
         return list(value)
+    if isinstance(value, str) and "," in value:
+        return [p for p in (x.strip() for x in value.split(",")) if p]
     return [value]
 
 
@@ -73,6 +75,14 @@ def load_board(board_dir: str | Path) -> Board:
     if not root.is_dir():
         board.problems.append(Problem(str(root), "board directory not found"))
         return board
+    if not (root / "tasks").is_dir() and not (root / "completed").is_dir():
+        if (root / "backlog").is_dir():
+            root = root / "backlog"
+        else:
+            board.problems.append(
+                Problem(str(root), "not a Backlog.md board: no tasks/ or completed/ directory")
+            )
+            return board
     for sub, source in _LOCATIONS:
         d = root / sub
         if not d.is_dir():

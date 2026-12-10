@@ -25,9 +25,14 @@ def _build() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
     args = _build().parse_args(argv)
     board = load_board(args.board_dir)
-    if not board.tasks and board.problems:
+    if not board.tasks and board.problems:  # nothing usable: wrong directory
         for pr in board.problems:
             print(f"error: {pr.path}: {pr.message}", file=sys.stderr)
         return 2
@@ -37,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(res.to_dict(), indent=2))
         else:
             print(format_text(res))
-        return 1 if res.cycles else 0
+        return 2 if res.problems else (1 if res.cycles else 0)
     from .render import to_mermaid
 
     try:

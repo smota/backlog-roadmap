@@ -16,6 +16,7 @@ class Analysis:
     cycles: list[list[str]]
     unknown_dependencies: dict[str, list[str]]
     unknown_parents: dict[str, str]
+    downstream_of_cycle: list[str]
     dep_edges: list[tuple[str, str]]  # (dependency, dependent)
     parent_edges: list[tuple[str, str]]  # (parent, child)
     problems: list[dict[str, str]] = field(default_factory=list)
@@ -31,6 +32,7 @@ class Analysis:
             "cycles": self.cycles,
             "unknown_dependencies": self.unknown_dependencies,
             "unknown_parents": self.unknown_parents,
+            "downstream_of_cycle": self.downstream_of_cycle,
             "edges": {
                 "dependency": [list(e) for e in self.dep_edges],
                 "parent": [list(e) for e in self.parent_edges],
@@ -142,6 +144,18 @@ def analyze(board: Board) -> Analysis:
 
     cycles = _find_cycles(ids, deps)
     in_cycle = {n for c in cycles for n in c}
+    # tasks that transitively depend on a cycle can never be scheduled
+    rev: dict[str, list[str]] = {}
+    for d, t in dep_edges:
+        rev.setdefault(d, []).append(t)
+    tainted = set(in_cycle)
+    todo = list(in_cycle)
+    while todo:
+        for n in rev.get(todo.pop(), []):
+            if n not in tainted:
+                tainted.add(n)
+                todo.append(n)
+    downstream = [n for n in ids if n in tainted and n not in in_cycle]
 
     # layers: longest dependency chain depth; cycle members are excluded
     depth: dict[str, int] = {}
@@ -153,7 +167,7 @@ def analyze(board: Board) -> Analysis:
             if cur in depth:
                 stack.pop()
                 continue
-            pending = [d for d in deps[cur] if d not in depth and d not in in_cycle]
+            pending = [d for d in deps[cur] if d not in depth and d not in tainted]
             if pending:
                 stack.extend(pending)
                 continue
@@ -162,7 +176,7 @@ def analyze(board: Board) -> Analysis:
         return depth[n]
 
     for n in ids:
-        if n not in in_cycle:
+        if n not in tainted:
             depth_of(n)
     layers: list[list[str]] = []
     for n in ids:
@@ -187,6 +201,7 @@ def analyze(board: Board) -> Analysis:
         cycles=cycles,
         unknown_dependencies=unknown_deps,
         unknown_parents=unknown_parents,
+        downstream_of_cycle=downstream,
         dep_edges=dep_edges,
         parent_edges=parent_edges,
         problems=[{"path": p.path, "message": p.message} for p in board.problems],
@@ -207,6 +222,8 @@ def format_text(a: Analysis) -> str:
     lines.append("leaves: " + (", ".join(a.leaves) or "-"))
     for c in a.cycles:
         lines.append("CYCLE: " + " -> ".join(c + [c[0]]))
+    if a.downstream_of_cycle:
+        lines.append("BLOCKED BY CYCLE: " + ", ".join(a.downstream_of_cycle))
     for t, d in a.unknown_dependencies.items():
         lines.append(f"UNKNOWN DEPENDENCY: {t} -> {', '.join(d)}")
     for t, p in a.unknown_parents.items():

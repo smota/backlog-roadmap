@@ -26,12 +26,11 @@ def _cls(task) -> str:
     return "other"
 
 
-def _nid(tid: str) -> str:
-    return "t_" + re.sub(r"[^A-Za-z0-9]", "_", tid)
-
-
 def _label(text: str) -> str:
-    return text.replace('"', "'").replace("\n", " ")
+    text = " ".join(text.split())
+    for ch, ent in (("#", "#35;"), ('"', "#quot;"), ("<", "#lt;"), (">", "#gt;"), ("&", "#amp;")):
+        text = text.replace(ch, ent)
+    return text
 
 
 def _closure(board: Board, root: str) -> set[str]:
@@ -57,6 +56,9 @@ def _closure(board: Board, root: str) -> set[str]:
 def to_mermaid(
     board: Board, statuses: list[str] | None = None, root: str | None = None
 ) -> str:
+    # index-based node IDs are injective; the task ID goes in the label
+    index = {t: f"t{i}" for i, t in enumerate(sorted(board.tasks))}
+    _nid = index.__getitem__
     keep = set(board.tasks)
     if root:
         r = root.strip().upper()
@@ -79,7 +81,7 @@ def to_mermaid(
         status = t.status or "no status"
         flag = f" [{t.source}]" if t.flagged else ""
         title = _label(t.title) or "(untitled)"
-        out.append(f'  {_nid(tid)}["{tid}: {title}<br/>{_label(status)}{flag}"]:::{_cls(t)}')
+        out.append(f'  {_nid(tid)}["{_label(tid)}: {title}<br/>{_label(status)}{flag}"]:::{_cls(t)}')
     for tid in ordered:
         t = board.tasks[tid]
         for d in dict.fromkeys(t.dependencies):

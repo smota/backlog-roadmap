@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -92,8 +94,7 @@ def test_missing_dir():
 def test_mermaid_sample():
     out = to_mermaid(load_board(SAMPLE))
     assert out.startswith("flowchart TD")
-    assert "t_DEMO_1_1 --> t_DEMO_1_2" in out
-    assert "t_DEMO_1 -.-> t_DEMO_1_2" in out
+    assert "DEMO-1.2: Build core" in out and " --> " in out and " -.-> " in out
     assert ":::done" in out and "classDef blocked" in out
 
 
@@ -115,3 +116,78 @@ def test_cli_json_and_read_only(capsys):
     assert main(["mermaid", str(SAMPLE)]) == 0
     assert main(["mermaid", str(SAMPLE), "--root", "NOPE-1"]) == 2
     assert {p: p.read_bytes() for p in SAMPLE.rglob("*.md")} == before
+
+
+def test_cli_non_ascii_piped(tmp_path):
+    write(tmp_path, "a.md", task("X-1", title="Caf\u00e9 \u2192 na\u00efve \u65e5\u672c"))
+    for cmd in ("analyze", "mermaid"):
+        r = subprocess.run(
+            [sys.executable, "-m", "backlog_roadmap.cli", cmd, str(tmp_path)],
+            capture_output=True,
+        )
+        assert r.returncode == 0, r.stderr
+    assert "Caf\u00e9".encode() in r.stdout
+
+
+def test_mermaid_ids_injective(tmp_path):
+    write(tmp_path, "a.md", task("A-1.2"))
+    write(tmp_path, "b.md", task("A_1_2", deps="A-1.2"))
+    out = to_mermaid(load_board(tmp_path))
+    ids = [l.split("[")[0].strip() for l in out.splitlines() if '["' in l]
+    assert len(ids) == 2 and len(set(ids)) == 2
+    assert f"{ids[0]} --> {ids[1]}" in out
+
+
+def test_mermaid_label_escaping(tmp_path):
+    write(tmp_path, "a.md", "---
+id: X-1
+title: 'say \"hi\" <b>&amp; #1</b>'
+---
+")
+    out = to_mermaid(load_board(tmp_path))
+    line = next(l for l in out.splitlines() if '["' in l)
+    assert "#quot;hi#quot; #lt;b#gt;#amp;amp; #351#lt;/b#gt;" in line
+    body = line.split('["', 1)[1].rsplit('"]', 1)[0]
+    assert '"' not in body and "<b>" not in body
+
+
+def test_wrong_board_dir(tmp_path, capsys):
+    (tmp_path / "empty").mkdir()
+    assert main(["analyze", str(tmp_path / "empty")]) == 2
+    assert "not a Backlog.md board" in capsys.readouterr().err
+
+
+def test_project_root_autodetects_backlog_dir():
+    b = load_board(SAMPLE.parent)
+    assert len(b.tasks) == 7 and not b.problems
+
+
+def test_downstream_of_cycle_not_in_layers(tmp_path):
+    write(tmp_path, "a.md", task("X-1", deps="X-2"))
+    write(tmp_path, "b.md", task("X-2", deps="X-1"))
+    write(tmp_path, "c.md", task("X-3", deps="X-2"))
+    write(tmp_path, "d.md", task("X-4", deps="X-3"))
+    write(tmp_path, "e.md", task("X-5"))
+    a = analyze(load_board(tmp_path))
+    assert a.downstream_of_cycle == ["X-3", "X-4"]
+    assert a.layers == [["X-5"]]
+    assert set(a.blocked) == {"X-1", "X-2", "X-3", "X-4"}
+
+
+def test_analyze_exit_2_on_problems(tmp_path):
+    write(tmp_path, "a.md", task("X-1"))
+    write(tmp_path, "bad.md", "nope")
+    assert main(["analyze", str(tmp_path)]) == 2
+
+
+def test_scalar_comma_dependencies(tmp_path):
+    write(tmp_path, "a.md", "---\nid: X-1\ndependencies: X-2, X-3\n---\n")
+    assert load_board(tmp_path).tasks["X-1"].dependencies == ["X-2", "X-3"]
+
+
+def test_bom_and_crlf_front_matter(tmp_path):
+    d = tmp_path / "tasks"
+    d.mkdir()
+    (d / "a.md").write_bytes(b"\xef\xbb\xbf---\r\nid: X-1\r\ntitle: Hi\r\nstatus: Done\r\n---\r\nbody\r\n")
+    t = load_board(tmp_path).tasks["X-1"]
+    assert t.title == "Hi" and t.is_done

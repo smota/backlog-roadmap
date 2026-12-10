@@ -22,7 +22,9 @@ backlog-roadmap mermaid path/to/backlog --status "To Do" --root TASK-12
 - Cycles and unknown IDs: reported, never silently dropped. `analyze` exits 1 on a cycle.
 - Malformed files: listed with the reason. The run continues.
 
-Dependency edges and parent/subtask edges stay separate. Mermaid draws dependencies as solid arrows and parent links as dashed arrows.
+Dependency edges and parent/subtask edges stay separate. A parent task is not blocked by its subtasks; only `dependencies` block. Tasks in `completed/` or `archive/` count as done. Tasks that depend on a cycle are listed as blocked by the cycle and left out of the layers. Dependencies must be full task IDs (`TASK-3`); bare numbers are not expanded.
+
+Exit codes of `analyze`: 0 clean, 1 cycle found, 2 problems (malformed files, duplicates). `board_dir` may be the project root; a `backlog/` subdirectory is detected. Mermaid draws dependencies as solid arrows and parent links as dashed arrows.
 
 ## Example
 
