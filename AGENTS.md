@@ -10,7 +10,7 @@ Task: one Backlog.md file with front matter (`id`, `status`, `dependencies`, `pa
 
 ## Architecture
 
-`src/backlog_roadmap/`: `parser.py` (board to `Task` objects, collects malformed files), `analysis.py` (graph, ready, blocked, layers, cycles), `render.py` (Mermaid, shared `--status`/`--root` filter), `html.py` (self-contained SVG card graph, no external assets), `cli.py` (`analyze`, `mermaid`, `html`). The tool never writes to a board.
+`src/backlog_roadmap/`: `parser.py` (board to `Task` objects, collects malformed files), `analysis.py` (graph, ready, blocked, layers, cycles), `render.py` (Mermaid, shared `--status`/`--root` filter), `html.py` (self-contained SVG card graph, no external assets), `cli.py` (`analyze`, `mermaid`, `html`). `skills/roadmap-planning/` is the agent skill; `tests/test_skill.py` validates it. The tool never writes to a board.
 
 ## Verify
 
