@@ -21,6 +21,11 @@ def _build() -> argparse.ArgumentParser:
     m.add_argument("board_dir")
     m.add_argument("--status", action="append", help="keep only this status (repeatable)")
     m.add_argument("--root", help="keep only the connected component of this task ID")
+    h = sub.add_parser("html", help="write a self-contained HTML card graph")
+    h.add_argument("board_dir")
+    h.add_argument("-o", "--output", help="output file (default: stdout)")
+    h.add_argument("--status", action="append", help="keep only this status (repeatable)")
+    h.add_argument("--root", help="keep only the connected component of this task ID")
     return p
 
 
@@ -43,9 +48,19 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(format_text(res))
         return 2 if res.problems else (1 if res.cycles else 0)
-    from .render import to_mermaid
-
     try:
+        if args.cmd == "html":
+            from .html import to_html
+
+            page = to_html(board, args.status, args.root)
+            if args.output:
+                with open(args.output, "w", encoding="utf-8", newline="\n") as fh:
+                    fh.write(page)
+            else:
+                sys.stdout.write(page)
+            return 0
+        from .render import to_mermaid
+
         print(to_mermaid(board, args.status, args.root))
     except KeyError as exc:
         print(f"error: {exc.args[0]}", file=sys.stderr)

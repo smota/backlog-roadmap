@@ -53,12 +53,8 @@ def _closure(board: Board, root: str) -> set[str]:
     return seen
 
 
-def to_mermaid(
-    board: Board, statuses: list[str] | None = None, root: str | None = None
-) -> str:
-    # index-based node IDs are injective; the task ID goes in the label
-    index = {t: f"t{i}" for i, t in enumerate(sorted(board.tasks))}
-    _nid = index.__getitem__
+def select_ids(board: Board, statuses: list[str] | None = None, root: str | None = None) -> set[str]:
+    """Task IDs kept by the --root and --status filters. Raises KeyError for an unknown root."""
     keep = set(board.tasks)
     if root:
         r = root.strip().upper()
@@ -68,6 +64,16 @@ def to_mermaid(
     if statuses:
         wanted = {s.strip().lower() for s in statuses}
         keep = {t for t in keep if board.tasks[t].status.strip().lower() in wanted}
+    return keep
+
+
+def to_mermaid(
+    board: Board, statuses: list[str] | None = None, root: str | None = None
+) -> str:
+    # index-based node IDs are injective; the task ID goes in the label
+    index = {t: f"t{i}" for i, t in enumerate(sorted(board.tasks))}
+    _nid = index.__getitem__
+    keep = select_ids(board, statuses, root)
     ordered = sorted(
         keep,
         key=lambda t: (
