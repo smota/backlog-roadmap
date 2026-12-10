@@ -51,6 +51,7 @@ flowchart TD
   classDef todo fill:#fff3cd,stroke:#b8860b,color:#000
   classDef blocked fill:#f8d7da,stroke:#c62828,color:#000
   classDef other fill:#e9ecef,stroke:#555,color:#000
+  classDef other fill:#e9ecef,stroke:#555,color:#000
 ```
 
 Summary: DEMO-1.2 gates DEMO-2 and DEMO-3; DEMO-0 is done and comes from `completed/`.
