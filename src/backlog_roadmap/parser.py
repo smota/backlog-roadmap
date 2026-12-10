@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from .model import Board, Problem, Task
+
+_FM = re.compile(r"\A﻿?---\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
+_ID_FROM_NAME = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*-\d+(?:\.\d+)*)\b")
+
+# (subdirectory relative to the board, source flag)
+_LOCATIONS = [("tasks", "tasks"), ("completed", "completed"), ("archive/tasks", "archive")]
+
+
+def _norm(value: Any) -> str:
+    return str(value).strip().upper()
+
+
+def _as_list(value: Any) -> list[Any]:
+    if value is None or value == "":
+        return []
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return [value]
+
+
+def parse_task_file(path: Path, source: str = "tasks") -> Task:
+    """Parse one task file. Raises ValueError on malformed content."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    m = _FM.match(text)
+    if not m:
+        raise ValueError("no front matter block")
+    try:
+        data = yaml.safe_load(m.group(1))
+    except yaml.YAMLError as exc:
+        raise ValueError(f"invalid YAML: {str(exc).splitlines()[0]}") from exc
+    if not isinstance(data, dict):
+        raise ValueError("front matter is not a mapping")
+    raw_id = data.get("id")
+    if raw_id in (None, ""):
+        n = _ID_FROM_NAME.match(path.stem)
+        if not n:
+            raise ValueError("missing id")
+        raw_id = n.group(1)
+    parent = data.get("parent_task_id", data.get("parentTaskId"))
+    ordinal = data.get("ordinal")
+    try:
+        ordinal = float(ordinal) if ordinal is not None else None
+    except (TypeError, ValueError):
+        ordinal = None
+    priority = data.get("priority")
+    return Task(
+        id=_norm(raw_id),
+        title=str(data.get("title") or "").strip(),
+        status=str(data.get("status") or "").strip(),
+        dependencies=[_norm(d) for d in _as_list(data.get("dependencies")) if str(d).strip()],
+        parent_id=_norm(parent) if parent not in (None, "") else None,
+        labels=[str(x) for x in _as_list(data.get("labels"))],
+        priority=str(priority) if priority not in (None, "") else None,
+        ordinal=ordinal,
+        source=source,
+        path=str(path),
+    )
+
+
+def load_board(board_dir: str | Path) -> Board:
+    """Load a Backlog.md board directory. Never writes."""
+    root = Path(board_dir)
+    board = Board()
+    if not root.is_dir():
+        board.problems.append(Problem(str(root), "board directory not found"))
+        return board
+    for sub, source in _LOCATIONS:
+        d = root / sub
+        if not d.is_dir():
+            continue
+        for f in sorted(d.glob("*.md")):
+            try:
+                task = parse_task_file(f, source)
+            except (ValueError, OSError) as exc:
+                board.problems.append(Problem(str(f), str(exc)))
+                continue
+            prev = board.tasks.get(task.id)
+            if prev is not None:
+                board.problems.append(
+                    Problem(str(f), f"duplicate id {task.id} (kept {prev.path})")
+                )
+                continue
+            board.tasks[task.id] = task
+    return board
