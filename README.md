@@ -78,7 +78,7 @@ Install: copy the folder into your agent's skills directory (for example `~/.cla
 
 ## Status
 
-Early. Planned next: a first release.
+First release: `v0.1.0`. Read-only by design; edits go through Backlog.md.
 
 ## License
 
