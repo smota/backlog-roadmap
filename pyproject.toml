@@ -1,6 +1,6 @@
 [project]
 name = "backlog-roadmap"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Read-only roadmap and dependency views over Backlog.md boards"
 readme = "README.md"
 license = { text = "MIT" }
