@@ -70,9 +70,15 @@ flowchart TD
 
 Summary: DEMO-1.2 gates DEMO-2 and DEMO-3; DEMO-0 is done and comes from `completed/`.
 
+## Agent skill
+
+`skills/roadmap-planning/` is an [Agent Skills](https://agentskills.io) folder. It teaches an agent to run `analyze`, fix cycles and unknown dependencies, and propose a Now/Next/Later plan, with optional RICE scoring when tasks carry `reach`, `impact`, `confidence` and `effort`. It is read-only.
+
+Install: copy the folder into your agent's skills directory (for example `~/.claude/skills/` or `~/.agents/skills/`) so that `roadmap-planning/SKILL.md` sits directly under it. The skill needs `backlog-roadmap` on PATH.
+
 ## Status
 
-Early. Planned next: an agent skill for roadmap planning, and a first release.
+Early. Planned next: a first release.
 
 ## License
 
