@@ -188,3 +188,94 @@ def test_bom_and_crlf_front_matter(tmp_path):
     (d / "a.md").write_bytes(b"\xef\xbb\xbf---\r\nid: X-1\r\ntitle: Hi\r\nstatus: Done\r\n---\r\nbody\r\n")
     t = load_board(tmp_path).tasks["X-1"]
     assert t.title == "Hi" and t.is_done
+
+
+# --- html card graph ---
+
+def _payload(html: str) -> dict:
+    marker = '<script id="roadmap-data" type="application/json">'
+    start = html.index(marker) + len(marker)
+    return json.loads(html[start : html.index("</script>", start)])
+
+
+def _html_cli(board: Path, capsys, *extra: str) -> str:
+    assert main(["html", str(board), *extra]) == 0
+    return capsys.readouterr().out
+
+
+def test_html_is_self_contained_and_round_trips(capsys):
+    html = _html_cli(SAMPLE, capsys)
+    assert html.startswith("<!doctype html>")
+    assert "http://" not in html.replace("http://www.w3.org/2000/svg", "")
+    assert "https://" not in html and "<script src" not in html
+    assert "innerHTML" not in html and "eval(" not in html
+    data = _payload(html)
+    assert {t["id"] for t in data["tasks"]} == set(load_board(SAMPLE).tasks)
+    states = {t["id"]: t["state"] for t in data["tasks"]}
+    assert states["DEMO-0"] == "done"
+    assert states["DEMO-1.2"] == "ready"
+    assert states["DEMO-3"] == "blocked"
+    assert data["layers"] == analyze(load_board(SAMPLE)).to_dict()["layers"]
+    assert ["DEMO-1", "DEMO-1.2"] in data["edges"]["parent"]
+
+
+def test_html_hostile_text_cannot_break_out(tmp_path, capsys):
+    evil = ["</script><script>alert(1)</script>", "<img src=x onerror=alert(1)>", "a\"b'c&d", "<!-- x"]
+    for i, title in enumerate(evil, 1):
+        write(
+            tmp_path,
+            f"t-{i}.md",
+            f"---\nid: X-{i}\ntitle: {json.dumps(title)}\nstatus: To Do\ndependencies: []\n"
+            f"labels: [{json.dumps(title)}]\n---\n",
+        )
+    html = _html_cli(tmp_path, capsys)
+    body = html.split('<script id="roadmap-data"', 1)[1].split("</script>", 1)[0]
+    assert "<" not in body.split(">", 1)[1]  # only the JSON text remains before the real close
+    assert html.count("</script>") == 2  # data block + code block, nothing injected
+    assert "<img" not in html and "alert(1)</script>" not in html
+    data = _payload(html)
+    assert sorted(t["title"] for t in data["tasks"]) == sorted(evil)
+    assert sorted(t["labels"][0] for t in data["tasks"]) == sorted(evil)
+
+
+def test_html_cycle_state(tmp_path, capsys):
+    write(tmp_path, "a.md", task("C-1", deps="C-2"))
+    write(tmp_path, "b.md", task("C-2", deps="C-1"))
+    write(tmp_path, "c.md", task("C-3", deps="C-1"))
+    states = {t["id"]: t["state"] for t in _payload(_html_cli(tmp_path, capsys))["tasks"]}
+    assert states == {"C-1": "cycle", "C-2": "cycle", "C-3": "cycle"}
+
+
+def test_html_filters(capsys):
+    data = _payload(_html_cli(SAMPLE, capsys, "--root", "DEMO-4"))
+    assert [t["id"] for t in data["tasks"]] == ["DEMO-4"]
+    data = _payload(_html_cli(SAMPLE, capsys, "--status", "done"))
+    assert {t["id"] for t in data["tasks"]} == {"DEMO-0", "DEMO-1.1"}
+    assert all(e[0] in {"DEMO-0", "DEMO-1.1"} and e[1] in {"DEMO-0", "DEMO-1.1"} for e in data["edges"]["dependency"])
+    # state is computed on the full board, not the filtered one
+    data = _payload(_html_cli(SAMPLE, capsys, "--status", "To Do"))
+    states = {t["id"]: t["state"] for t in data["tasks"]}
+    assert states["DEMO-2"] == "blocked"
+
+
+def test_html_unknown_root_and_output_file(tmp_path, capsys):
+    assert main(["html", str(SAMPLE), "--root", "NOPE-1"]) == 2
+    assert "unknown root" in capsys.readouterr().err
+    out = tmp_path / "g.html"
+    assert main(["html", str(SAMPLE), "-o", str(out)]) == 0
+    assert capsys.readouterr().out == ""
+    assert _payload(out.read_text(encoding="utf-8"))["tasks"]
+
+
+def test_html_is_read_only(tmp_path, capsys):
+    import shutil
+
+    board = tmp_path / "backlog"
+    shutil.copytree(SAMPLE, board)
+
+    def snap():
+        return {p: p.read_bytes() for p in board.rglob("*") if p.is_file()}
+
+    before = snap()
+    _html_cli(board, capsys, "--root", "DEMO-1")
+    assert snap() == before

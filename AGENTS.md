@@ -10,7 +10,7 @@ Task: one Backlog.md file with front matter (`id`, `status`, `dependencies`, `pa
 
 ## Architecture
 
-`src/backlog_roadmap/`: `parser.py` (board to `Task` objects, collects malformed files), `analysis.py` (graph, ready, blocked, layers, cycles), `render.py` (Mermaid), `cli.py` (`analyze`, `mermaid`). The tool never writes to a board.
+`src/backlog_roadmap/`: `parser.py` (board to `Task` objects, collects malformed files), `analysis.py` (graph, ready, blocked, layers, cycles), `render.py` (Mermaid, shared `--status`/`--root` filter), `html.py` (self-contained SVG card graph, no external assets), `cli.py` (`analyze`, `mermaid`, `html`). The tool never writes to a board.
 
 ## Verify
 
@@ -26,4 +26,4 @@ Not yet released. Releases are tagged `vX.Y.Z` and published with `gh release` a
 
 ## Security
 
-Keep credentials and private board content out of the repo. Fixtures are synthetic. The tool reads task files only and writes nothing.
+Task text is untrusted: the HTML output escapes `<` in the embedded JSON and uses `textContent`, never `innerHTML` or `eval`. Keep credentials and private board content out of the repo. Fixtures are synthetic. The tool reads task files only and writes nothing.

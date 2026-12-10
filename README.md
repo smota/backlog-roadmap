@@ -9,6 +9,7 @@ uv tool install git+https://github.com/smota/backlog-roadmap
 backlog-roadmap analyze path/to/backlog          # text report
 backlog-roadmap analyze path/to/backlog --json   # machine-readable
 backlog-roadmap mermaid path/to/backlog --status "To Do" --root TASK-12
+backlog-roadmap html path/to/backlog -o roadmap.html   # open in a browser
 ```
 
 `path/to/backlog` is the Backlog.md directory that holds `tasks/`. Tasks in `completed/` and `archive/tasks/` are loaded and flagged.
@@ -25,6 +26,19 @@ backlog-roadmap mermaid path/to/backlog --status "To Do" --root TASK-12
 Dependency edges and parent/subtask edges stay separate. A parent task is not blocked by its subtasks; only `dependencies` block. Tasks in `completed/` or `archive/` count as done. Tasks that depend on a cycle are listed as blocked by the cycle and left out of the layers. Dependencies must be full task IDs (`TASK-3`); bare numbers are not expanded.
 
 Exit codes of `analyze`: 0 clean, 1 cycle found, 2 problems (malformed files, duplicates). `board_dir` may be the project root; a `backlog/` subdirectory is detected. Mermaid draws dependencies as solid arrows and parent links as dashed arrows.
+
+## HTML card graph
+
+`backlog-roadmap html <board-dir> [-o FILE] [--status S ...] [--root ID]` writes one self-contained HTML file. It needs no network, no build step and no library: open it in any modern browser, offline.
+
+- One card per task: ID, title, status, priority, labels. The border color shows the state: done, ready, blocked, or in or after a cycle. The state also shows in the card tooltip.
+- Dependencies are solid arrows (dependency to dependent). Parent links are dashed.
+- Layers run left to right, taken from the analysis. Tasks outside the layers (cycles and what depends on them) sit in a last column.
+- Click a card to highlight everything upstream and downstream of it; click the background to clear. Drag to pan, scroll to zoom.
+- The header shows counts and a legend. Light and dark themes follow the system setting.
+- `--status` and `--root` filter like `mermaid`. States are computed on the full board, so a filtered card keeps its real state.
+
+The analysis is embedded as JSON in the page. Task text is untrusted: it is escaped in the JSON block and drawn with `textContent`, and a Content-Security-Policy blocks network access and external scripts. It is drawn with plain SVG, not React Flow or ELK, to keep the file dependency-free.
 
 ## Example
 
@@ -58,7 +72,7 @@ Summary: DEMO-1.2 gates DEMO-2 and DEMO-3; DEMO-0 is done and comes from `comple
 
 ## Status
 
-Early. Planned next: a self-contained HTML card graph, an agent skill for roadmap planning, and a first release.
+Early. Planned next: an agent skill for roadmap planning, and a first release.
 
 ## License
 
