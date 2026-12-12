@@ -2,11 +2,52 @@
 
 from __future__ import annotations
 
+import html as html_mod
 import json
 
 from .analysis import analyze
 from .model import Board
 from .render import select_ids
+
+STATIC_CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+LIVE_CSP = (
+    "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'"
+)
+
+_LIVE_CSS = (
+    ".back{color:var(--muted);text-decoration:none;font-size:13px}"
+    ".back:hover{color:var(--fg);text-decoration:underline}"
+    ".live-status{font-size:12px;color:var(--muted)}"
+)
+
+_LIVE_JS = r"""
+  var lr = data.live_reload;
+  if (lr && lr.eventsUrl && typeof EventSource === "function") {
+    var cur = lr.digest || "";
+    var hdr = document.querySelector("header");
+    var badge = document.createElement("span");
+    badge.className = "live-status";
+    badge.textContent = "live";
+    if (hdr) hdr.appendChild(badge);
+    var es = new EventSource(lr.eventsUrl);
+    es.addEventListener("ready", function (ev) {
+      badge.textContent = "live";
+      try {
+        var msg = JSON.parse(ev.data);
+        var d = msg.digest || (msg.boards && msg.boards[lr.board]);
+        if (d && cur && d !== cur) { cur = d; window.location.reload(); }
+      } catch (_err) {}
+    });
+    es.addEventListener("changed", function (ev) {
+      try {
+        var msg = JSON.parse(ev.data);
+        if (msg.board && lr.board && msg.board !== lr.board) return;
+        if (msg.digest && msg.digest !== cur) { cur = msg.digest; window.location.reload(); }
+      } catch (_err) {}
+    });
+    es.onerror = function () { badge.textContent = "reconnecting\u2026"; };
+    window.addEventListener("beforeunload", function () { es.close(); });
+  }"""
 
 _TEMPLATE = r"""<!doctype html>
 <html lang="en">
@@ -292,8 +333,51 @@ def build_payload(
     }
 
 
-def to_html(board: Board, statuses: list[str] | None = None, root: str | None = None) -> str:
-    payload = json.dumps(build_payload(board, statuses, root), ensure_ascii=False)
+def _escape_json(data: dict) -> str:
+    payload = json.dumps(data, ensure_ascii=False)
     # "<" as \u003c keeps task text from closing the script block or opening a comment
-    payload = payload.replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
-    return _TEMPLATE.replace("__DATA__", payload)
+    return payload.replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+
+
+def to_html(
+    board: Board,
+    statuses: list[str] | None = None,
+    root: str | None = None,
+    *,
+    live_reload: dict[str, str] | None = None,
+    title: str | None = None,
+    index_url: str | None = None,
+) -> str:
+    data = build_payload(board, statuses, root)
+    if live_reload is not None:
+        data["live_reload"] = dict(live_reload)
+    page = _TEMPLATE
+    if live_reload is not None:
+        page = page.replace(
+            f'content="{STATIC_CSP}"',
+            f'content="{LIVE_CSP}"',
+            1,
+        )
+        page = page.replace("</style>", f"{_LIVE_CSS}\n</style>", 1)
+        anchor = 'var data = JSON.parse(document.getElementById("roadmap-data").textContent);'
+        page = page.replace(anchor, anchor + _LIVE_JS, 1)
+    if title:
+        esc_title = html_mod.escape(title, quote=True)
+        page = page.replace(
+            "<title>Backlog roadmap</title>",
+            f"<title>{esc_title} \u2014 Backlog roadmap</title>",
+            1,
+        )
+        page = page.replace(
+            "<h1>Backlog roadmap</h1>",
+            f"<h1>{esc_title}</h1>",
+            1,
+        )
+    if index_url is not None:
+        esc_url = html_mod.escape(index_url, quote=True)
+        page = page.replace(
+            "<header>\n",
+            f'<header>\n<a class="back" href="{esc_url}">\u2190 Boards</a>\n',
+            1,
+        )
+    return page.replace("__DATA__", _escape_json(data), 1)

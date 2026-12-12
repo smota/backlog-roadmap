@@ -10,6 +10,7 @@ backlog-roadmap analyze path/to/backlog          # text report
 backlog-roadmap analyze path/to/backlog --json   # machine-readable
 backlog-roadmap mermaid path/to/backlog --status "To Do" --root TASK-12
 backlog-roadmap html path/to/backlog -o roadmap.html   # open in a browser
+backlog-roadmap serve --board demo=path/to/backlog     # live-reloading HTTP server
 ```
 
 `path/to/backlog` is the Backlog.md directory that holds `tasks/`. Tasks in `completed/` and `archive/tasks/` are loaded and flagged.
@@ -39,6 +40,36 @@ Exit codes of `analyze`: 0 clean, 1 cycle found, 2 problems (malformed files, du
 - `--status` and `--root` filter like `mermaid`. States are computed on the full board, so a filtered card keeps its real state.
 
 The analysis is embedded as JSON in the page. Task text is untrusted: it is escaped in the JSON block and drawn with `textContent`, and a Content-Security-Policy blocks network access and external scripts. It is drawn with plain SVG, not React Flow or ELK, to keep the file dependency-free.
+
+## Read-only HTTP server
+
+`backlog-roadmap serve` serves live roadmap views and JSON analysis over one or more local boards with zero extra dependencies. It watches file modification times and notifies open tabs over Server-Sent Events (SSE) when task or config files change. It never writes to any board directory.
+
+```bash
+backlog-roadmap serve path/to/backlog
+backlog-roadmap serve --board api=path/to/api --board web=path/to/web
+backlog-roadmap serve --boards-dir path/to/projects --host 127.0.0.1 --port 8080
+backlog-roadmap serve --boards-dir path/to/projects --base-path /roadmaps
+```
+
+Flags:
+
+- `--board KEY=PATH` (repeatable): mount a board under `KEY` (must match `^[a-z0-9][a-z0-9_-]*$`). Overrides auto-discovered entries with the same key.
+- `--boards-dir PATH`: auto-discover immediate subdirectories containing `backlog/config.yml`, `backlog/tasks/`, or `tasks/`.
+- `--host` (default `127.0.0.1`) and `--port` (default `8080`; `0` picks an ephemeral port).
+- `--poll-interval` (default `1.5` seconds, minimum `0.1`): interval for checking board file mtime digests.
+- `--base-path`: optional URL prefix for reverse-proxy mounts (for example `/roadmaps`); generated links include the prefix, and incoming requests are accepted both with the prefix and with the prefix stripped by a proxy.
+
+Endpoints (`GET` and `HEAD` only; all other methods return `405`):
+
+- `/` — HTML index listing available boards and task counts.
+- `/boards/<key>` — SVG card graph (supports repeatable `?status=` and `?root=`) with same-origin SSE live reload.
+- `/api/boards` — JSON list of boards with display name (from `config.yml` `project_name`), counts, digest, `updatedAt`, and relative URLs.
+- `/api/boards/<key>/analysis` — JSON analysis (same shape as `analyze --json`, plus `key`, `digest`, `updatedAt`; supports `?status=` and `?root=`).
+- `/events` (optional `?board=<key>`) — SSE stream emitting `ready`, `changed`, and periodic keepalive comments.
+- `/healthz` — `200 text/plain` (`ok`).
+
+Parsed analyses and rendered HTML are cached per board digest and filter set and automatically invalidated when files change. Static `backlog-roadmap html` remains strictly offline with no `EventSource` or `connect-src`.
 
 ## Example
 
