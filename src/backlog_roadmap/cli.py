@@ -26,6 +26,38 @@ def _build() -> argparse.ArgumentParser:
     h.add_argument("-o", "--output", help="output file (default: stdout)")
     h.add_argument("--status", action="append", help="keep only this status (repeatable)")
     h.add_argument("--root", help="keep only the connected component of this task ID")
+    s = sub.add_parser("serve", help="run a read-only HTTP server with live reload")
+    s.add_argument("board_dir", nargs="?", help="optional single Backlog.md board directory")
+    s.add_argument(
+        "--board",
+        action="append",
+        default=[],
+        metavar="KEY=PATH",
+        help="explicit board mapping (repeatable; overrides --boards-dir)",
+    )
+    s.add_argument(
+        "--boards-dir",
+        metavar="PATH",
+        help="directory of board subdirectories to auto-discover",
+    )
+    s.add_argument("--host", default="127.0.0.1", help="bind host (default: 127.0.0.1)")
+    s.add_argument(
+        "--port",
+        type=int,
+        default=8080,
+        help="bind port, 0 for ephemeral (default: 8080)",
+    )
+    s.add_argument(
+        "--poll-interval",
+        type=float,
+        default=1.5,
+        help="file polling interval in seconds, minimum 0.1 (default: 1.5)",
+    )
+    s.add_argument(
+        "--base-path",
+        default="",
+        help="optional URL prefix, e.g. /roadmaps",
+    )
     return p
 
 
@@ -36,6 +68,10 @@ def main(argv: list[str] | None = None) -> int:
         except (AttributeError, ValueError):
             pass
     args = _build().parse_args(argv)
+    if args.cmd == "serve":
+        from .server import run_serve
+
+        return run_serve(args)
     board = load_board(args.board_dir)
     if not board.tasks and board.problems:  # nothing usable: wrong directory
         for pr in board.problems:
