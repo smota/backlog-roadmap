@@ -661,15 +661,15 @@ class RoadmapRequestHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         self._handle_read(head_only=False)
 
-    def _strip_base_path(self, raw_path: str) -> str | None:
+    def _strip_base_path(self, raw_path: str) -> str:
+        path = raw_path or "/"
         base = self.server.store.base_path
-        if not base:
-            return raw_path or "/"
-        if raw_path == base:
-            return "/"
-        if raw_path.startswith(base + "/"):
-            return raw_path[len(base) :]
-        return None
+        if base:
+            if path == base:
+                return "/"
+            if path.startswith(base + "/"):
+                return path[len(base) :]
+        return path
 
     def _handle_read(self, *, head_only: bool) -> None:
         parsed = urlsplit(self.path)
@@ -679,7 +679,7 @@ class RoadmapRequestHandler(BaseHTTPRequestHandler):
             return
 
         rel_path = self._strip_base_path(raw_path)
-        if rel_path is None or "//" in rel_path:
+        if "//" in rel_path:
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"}, head_only=head_only)
             return
 

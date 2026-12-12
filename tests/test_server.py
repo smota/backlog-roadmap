@@ -4,6 +4,8 @@ import http.client
 import json
 import os
 import shutil
+import subprocess
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -356,44 +358,80 @@ def test_http_endpoints_and_filters(tmp_path):
         assert "Demo Roadmap" in index_html
 
 
-def test_base_path_prefixing(tmp_path):
+def test_module_entrypoint_help():
+    for argv in (["--help"], ["serve", "--help"]):
+        res = subprocess.run(
+            [sys.executable, "-m", "backlog_roadmap", *argv],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 0, res.stderr
+        assert "backlog-roadmap" in res.stdout
+
+
+def test_base_path_prefixing_and_stripped_proxy(tmp_path):
     board_dir = tmp_path / "proj"
     _write_task(board_dir, "t-1.md", "T-1", title="First")
 
     srv = create_server(boards={"proj": board_dir}, base_path="/roadmaps/", port=0, quiet=True)
     with _running_server(srv) as (host, port, _):
-        # Paths outside base_path return 404
-        for outside in ("/", "/healthz", "/api/boards", "/boards/proj", "/roadmaps-other/healthz"):
-            status, headers, _ = _request(host, port, "GET", outside)
-            assert status == 404, outside
+        # Mismatched prefixes, unknown paths, invalid keys, and traversal still return 404
+        for bad in (
+            "/roadmaps-other/healthz",
+            "/roadmaps/unknown",
+            "/unknown",
+            "/roadmaps/boards/BAD",
+            "/boards/BAD",
+            "/roadmaps/boards/../healthz",
+            "/boards/../healthz",
+        ):
+            status, headers, _ = _request(host, port, "GET", bad)
+            assert status == 404, bad
             assert headers["x-content-type-options"] == "nosniff"
 
-        # Base path itself and with trailing slash both serve index
-        for idx in ("/roadmaps", "/roadmaps/"):
+        # Index works both prefixed (/roadmaps, /roadmaps/) and stripped (/)
+        for idx in ("/roadmaps", "/roadmaps/", "/"):
             status, _, body = _request(host, port, "GET", idx)
-            assert status == 200
+            assert status == 200, idx
             text = body.decode("utf-8")
             assert 'href="/roadmaps/boards/proj"' in text
             assert 'href="/roadmaps/api/boards/proj/analysis"' in text
 
-        # /roadmaps/healthz
-        status, _, body = _request(host, port, "GET", "/roadmaps/healthz")
-        assert status == 200 and body == b"ok\n"
+        # Healthcheck works both prefixed and stripped
+        for path in ("/roadmaps/healthz", "/healthz"):
+            status, _, body = _request(host, port, "GET", path)
+            assert status == 200 and body == b"ok\n", path
 
-        # /roadmaps/api/boards URLs carry base-path
-        status, _, body = _request(host, port, "GET", "/roadmaps/api/boards")
-        assert status == 200
-        item = json.loads(body)["boards"][0]
-        assert item["htmlUrl"] == "/roadmaps/boards/proj"
-        assert item["analysisUrl"] == "/roadmaps/api/boards/proj/analysis"
+        # /api/boards works both prefixed and stripped, and URLs keep base-path
+        for path in ("/roadmaps/api/boards", "/api/boards"):
+            status, _, body = _request(host, port, "GET", path)
+            assert status == 200, path
+            item = json.loads(body)["boards"][0]
+            assert item["htmlUrl"] == "/roadmaps/boards/proj"
+            assert item["analysisUrl"] == "/roadmaps/api/boards/proj/analysis"
 
-        # /roadmaps/boards/proj SSE URL and back link carry base-path
-        status, _, body = _request(host, port, "GET", "/roadmaps/boards/proj")
-        assert status == 200
-        page = body.decode("utf-8")
-        assert 'href="/roadmaps/"' in page
-        payload = _extract_payload(page)
-        assert payload["live_reload"]["eventsUrl"] == "/roadmaps/events?board=proj"
+        # /api/boards/<key>/analysis works both prefixed and stripped
+        for path in ("/roadmaps/api/boards/proj/analysis", "/api/boards/proj/analysis"):
+            status, _, body = _request(host, port, "GET", path)
+            assert status == 200, path
+            assert json.loads(body)["key"] == "proj"
+
+        # /boards/<key> works both prefixed and stripped, and links keep base-path
+        for path in ("/roadmaps/boards/proj", "/boards/proj"):
+            status, _, body = _request(host, port, "GET", path)
+            assert status == 200, path
+            page = body.decode("utf-8")
+            assert 'href="/roadmaps/"' in page
+            payload = _extract_payload(page)
+            assert payload["live_reload"]["eventsUrl"] == "/roadmaps/events?board=proj"
+
+        # /events works both prefixed and stripped
+        for path in ("/roadmaps/events?board=proj", "/events?board=proj"):
+            status, headers, body = _request(host, port, "HEAD", path)
+            assert status == 200, path
+            assert headers["content-type"].startswith("text/event-stream")
+            assert body == b""
 
 
 def test_errors_traversal_and_method_not_allowed(tmp_path):

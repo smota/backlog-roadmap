@@ -58,7 +58,7 @@ Flags:
 - `--boards-dir PATH`: auto-discover immediate subdirectories containing `backlog/config.yml`, `backlog/tasks/`, or `tasks/`.
 - `--host` (default `127.0.0.1`) and `--port` (default `8080`; `0` picks an ephemeral port).
 - `--poll-interval` (default `1.5` seconds, minimum `0.1`): interval for checking board file mtime digests.
-- `--base-path`: optional URL prefix for reverse-proxy mounts (for example `/roadmaps`).
+- `--base-path`: optional URL prefix for reverse-proxy mounts (for example `/roadmaps`); generated links include the prefix, and incoming requests are accepted both with the prefix and with the prefix stripped by a proxy.
 
 Endpoints (`GET` and `HEAD` only; all other methods return `405`):
 
