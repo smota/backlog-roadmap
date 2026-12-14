@@ -17,6 +17,8 @@ class Task:
     ordinal: float | None = None
     source: str = "tasks"  # tasks | completed | archive
     path: str = ""
+    body: str = ""
+    releases: list[str] = field(default_factory=list)
 
     @property
     def is_done(self) -> bool:

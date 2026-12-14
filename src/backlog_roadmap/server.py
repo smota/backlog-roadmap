@@ -257,6 +257,8 @@ class BoardStore:
         explicit_boards: dict[str, Path] | None = None,
         boards_dir: Path | None = None,
         base_path: str = "",
+        *,
+        no_body: bool = False,
     ) -> None:
         self.explicit_boards: dict[str, Path] = {}
         for key, path in (explicit_boards or {}).items():
@@ -272,6 +274,7 @@ class BoardStore:
                 raise ValueError(f"boards directory not found: {resolved_dir}")
             self.boards_dir = resolved_dir
         self.base_path = normalize_base_path(base_path)
+        self._no_body = no_body
         self._lock = threading.RLock()
         self._parsed: dict[str, _CachedBoard] = {}
         self._html_cache: dict[str, OrderedDict[tuple[str, tuple[str, ...], str | None], Page]] = {}
@@ -405,6 +408,7 @@ class BoardStore:
             statuses,
             root,
             analysis=snap.analysis,
+            body_mode="none" if self._no_body else "lazy",
             live_reload={
                 "eventsUrl": f"{self.base_path}/events?board={key}",
                 "board": key,
@@ -834,13 +838,16 @@ def create_server(
     base_path: str = "",
     keepalive_interval: float = DEFAULT_KEEPALIVE_INTERVAL,
     quiet: bool = False,
+    no_body: bool = False,
 ) -> RoadmapHTTPServer:
     """Create a configured, read-only RoadmapHTTPServer."""
     if not (0 <= port <= 65535):
         raise ValueError(f"port must be between 0 and 65535, got {port}")
     if not math.isfinite(poll_interval) or poll_interval < MIN_POLL_INTERVAL:
         raise ValueError(f"poll-interval must be >= {MIN_POLL_INTERVAL}, got {poll_interval}")
-    store = BoardStore(explicit_boards=boards, boards_dir=boards_dir, base_path=base_path)
+    store = BoardStore(
+        explicit_boards=boards, boards_dir=boards_dir, base_path=base_path, no_body=no_body
+    )
     return RoadmapHTTPServer(
         (host, port),
         store,
@@ -886,6 +893,7 @@ def build_store_from_args(args: Any) -> tuple[BoardStore, str, int, float]:
         explicit_boards=explicit,
         boards_dir=boards_dir_path,
         base_path=base_path,
+        no_body=getattr(args, "no_body", False),
     )
     return store, args.host, args.port, args.poll_interval
 

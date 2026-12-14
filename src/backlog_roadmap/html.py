@@ -18,7 +18,7 @@ from typing import NamedTuple
 
 from .analysis import analyze
 from .model import Board
-from .presentation import BoardPayload, build_board_payload
+from .presentation import BoardPayload, BodyMode, build_board_payload
 
 _SLOT_RE = re.compile(r"\{\{(\w+)\}\}")
 
@@ -70,10 +70,14 @@ def _escape_json(data: BoardPayload) -> str:
 
 
 def build_payload(
-    board: Board, statuses: list[str] | None = None, root: str | None = None
+    board: Board,
+    statuses: list[str] | None = None,
+    root: str | None = None,
+    *,
+    body_mode: BodyMode = "inline",
 ) -> BoardPayload:
     """Analysis plus per-task card data, limited to the tasks the filters keep."""
-    return build_board_payload(board, analyze(board), statuses, root)
+    return build_board_payload(board, analyze(board), statuses, root, body_mode=body_mode)
 
 
 def render_board_page(
@@ -125,6 +129,7 @@ def to_html(
     statuses: list[str] | None = None,
     root: str | None = None,
     *,
+    body_mode: BodyMode = "inline",
     live_reload: dict[str, str] | None = None,
     title: str | None = None,
     index_url: str | None = None,
@@ -134,6 +139,7 @@ def to_html(
         board,
         statuses,
         root,
+        body_mode=body_mode,
         live_reload=live_reload,
         title=title,
         index_url=index_url,
@@ -146,6 +152,7 @@ def render_html_page(
     statuses: list[str] | None = None,
     root: str | None = None,
     *,
+    body_mode: BodyMode = "inline",
     live_reload: dict[str, str] | None = None,
     title: str | None = None,
     index_url: str | None = None,
@@ -153,7 +160,7 @@ def render_html_page(
 ) -> Page:
     """Render a board page. Pass a cached ``analysis`` to skip recomputing it."""
     res = analysis if analysis is not None else analyze(board)
-    data = build_board_payload(board, res, statuses, root)
+    data = build_board_payload(board, res, statuses, root, body_mode=body_mode)
     if live_reload is not None:
         data["live_reload"] = dict(live_reload)  # type: ignore[typeddict-item]
     return render_board_page(data, live=live_reload is not None, title=title, index_url=index_url)

@@ -80,6 +80,47 @@ def test_malformed_and_missing_fields(tmp_path):
     assert analyze(b).ready == ["X-5", "X-6"]
 
 
+def test_task_body_preserves_markdown(tmp_path):
+    body = "    indented code\n\n- first\n  - nested\n\n---\n\nHard break  "
+    text = task("X-1") + "\n \t\n" + body + "\n\n \t\n"
+    write(tmp_path, "body.md", text)
+    write(tmp_path, "blank.md", task("X-2") + "\n \t\n")
+    board = load_board(tmp_path)
+    assert board.tasks["X-1"].body == body
+    assert board.tasks["X-2"].body == ""
+
+
+@pytest.mark.parametrize(
+    ("fields", "releases", "labels"),
+    [
+        (
+            'release: " Spring "\nmilestone: [spring, " Fall ", "", null]\n'
+            'labels: ["RELEASE: fall", " release: Winter ", "release: ", "feature"]\n',
+            ["Spring", "Fall", "Winter"],
+            ["RELEASE: fall", " release: Winter ", "release: ", "feature"],
+        ),
+        (
+            'release: [" Q1 ", q1, [nested], {name: ignored}, null]\n'
+            'milestone: " Q2 "\nlabels: "Release: Q3"\n',
+            ["Q1", "Q2", "Q3"],
+            ["Release: Q3"],
+        ),
+        (
+            'release: {name: ignored}\nmilestone: null\nlabels: [{release: invalid}]\n',
+            [],
+            ["{'release': 'invalid'}"],
+        ),
+        ("", [], []),
+    ],
+)
+def test_task_releases(tmp_path, fields, releases, labels):
+    write(tmp_path, "task.md", "---\nid: X-1\n" + fields + "---\n")
+    board = load_board(tmp_path)
+    assert not board.problems
+    assert board.tasks["X-1"].releases == releases
+    assert board.tasks["X-1"].labels == labels
+
+
 def test_duplicate_id_reported(tmp_path):
     write(tmp_path, "a.md", task("X-1"))
     write(tmp_path, "b.md", task("X-1"))

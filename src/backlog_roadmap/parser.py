@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,35 @@ def _as_list(value: Any) -> list[Any]:
     return [value]
 
 
+def _markdown_body(text: str) -> str:
+    lines = text.split("\n")
+    start, end = 0, len(lines)
+    while start < end and not lines[start].strip():
+        start += 1
+    while end > start and not lines[end - 1].strip():
+        end -= 1
+    return "\n".join(lines[start:end])
+
+
+def _releases(data: dict[str, Any], labels: list[str]) -> list[str]:
+    candidates = []
+    for key in ("release", "milestone"):
+        value = data.get(key)
+        candidates.extend(value if isinstance(value, list) else [value])
+    for label in labels:
+        label = label.strip()
+        if label.casefold().startswith("release:"):
+            candidates.append(label[len("release:") :])
+
+    by_name: dict[str, str] = {}
+    for value in candidates:
+        if isinstance(value, (str, int, float, date)):
+            name = str(value).strip()
+            if name:
+                by_name.setdefault(name.casefold(), name)
+    return list(by_name.values())
+
+
 def parse_task_file(path: Path, source: str = "tasks") -> Task:
     """Parse one task file. Raises ValueError on malformed content."""
     text = path.read_text(encoding="utf-8", errors="replace")
@@ -54,17 +84,20 @@ def parse_task_file(path: Path, source: str = "tasks") -> Task:
     except (TypeError, ValueError):
         ordinal = None
     priority = data.get("priority")
+    labels = [str(x) for x in _as_list(data.get("labels"))]
     return Task(
         id=_norm(raw_id),
         title=str(data.get("title") or "").strip(),
         status=str(data.get("status") or "").strip(),
         dependencies=[_norm(d) for d in _as_list(data.get("dependencies")) if str(d).strip()],
         parent_id=_norm(parent) if parent not in (None, "") else None,
-        labels=[str(x) for x in _as_list(data.get("labels"))],
+        labels=labels,
         priority=str(priority) if priority not in (None, "") else None,
         ordinal=ordinal,
         source=source,
         path=str(path),
+        body=_markdown_body(text[m.end() :]),
+        releases=_releases(data, labels),
     )
 
 
