@@ -14,10 +14,9 @@ from typing import Iterator
 
 import pytest
 
-from backlog_roadmap import server as server_mod
 from backlog_roadmap.analysis import analyze
 from backlog_roadmap.cli import _build, main
-from backlog_roadmap.html import to_html
+from backlog_roadmap.html import csp_hash, to_html
 from backlog_roadmap.parser import load_board
 from backlog_roadmap.server import (
     BoardStore,
@@ -29,6 +28,7 @@ from backlog_roadmap.server import (
     parse_board_spec,
     validate_board_key,
 )
+from backlog_roadmap.serving import store as store_mod
 
 SAMPLE = Path(__file__).parent / "fixtures" / "sample" / "backlog"
 
@@ -368,9 +368,11 @@ def test_http_endpoints_and_filters(tmp_path):
         status, headers, body = _request(host, port, "GET", "/")
         assert status == 200
         index_csp = headers["content-security-policy"]
-        assert "unsafe-inline" not in index_csp and "script-src" not in index_csp
+        assert "unsafe-inline" not in index_csp and "connect-src 'self'" in index_csp
         index_html = body.decode("utf-8")
-        assert "<script" not in index_html
+        script = index_html.split("<script>", 1)[1].split("</script>", 1)[0]
+        assert f"script-src {csp_hash(script)}" in index_csp
+        assert f'content="{index_csp}"' in index_html
         assert 'href="/boards/demo"' in index_html
         assert 'href="/api/boards/demo/analysis"' in index_html
         assert "Demo Roadmap" in index_html
@@ -536,14 +538,14 @@ def test_mtime_cache_hit_and_invalidation(tmp_path, monkeypatch):
     _write_task(board_dir, "t-2.md", "T-2", status="To Do", deps=["T-1"])
 
     parse_calls = 0
-    real_load = server_mod.load_board
+    real_load = store_mod.load_board
 
     def counting_load(path):
         nonlocal parse_calls
         parse_calls += 1
         return real_load(path)
 
-    monkeypatch.setattr(server_mod, "load_board", counting_load)
+    monkeypatch.setattr(store_mod, "load_board", counting_load)
 
     srv = create_server(boards={"live": board_dir}, port=0, quiet=True)
     with _running_server(srv) as (host, port, _):
@@ -561,11 +563,15 @@ def test_mtime_cache_hit_and_invalidation(tmp_path, monkeypatch):
         assert json.loads(body2)["digest"] == data1["digest"]
         status, _, _ = _request(host, port, "GET", "/boards/live")
         assert status == 200
+        status, _, body = _request(host, port, "GET", "/api/boards/live/tasks/T-1")
+        assert status == 200
+        assert json.loads(body)["digest"] == data1["digest"]
+        assert json.loads(body)["body"] == ""
         assert parse_calls == 1
 
         # Modify T-1 to Done -> digest changes -> next request re-parses automatically
         t1.write_text(
-            "---\nid: T-1\ntitle: \"Task updated\"\nstatus: Done\ndependencies: []\n---\n",
+            "---\nid: T-1\ntitle: \"Task updated\"\nstatus: Done\ndependencies: []\n---\nBody updated\n",
             encoding="utf-8",
         )
         # Bump mtime explicitly so fast filesystems always observe a new mtime_ns
@@ -579,6 +585,10 @@ def test_mtime_cache_hit_and_invalidation(tmp_path, monkeypatch):
         assert data3["digest"] != data1["digest"]
         assert data3["ready"] == ["T-2"]
         assert data3["blocked"] == {}
+        status, _, body = _request(host, port, "GET", "/api/boards/live/tasks/T-1")
+        assert status == 200
+        assert json.loads(body) == {"id": "T-1", "body": "Body updated", "digest": data3["digest"]}
+        assert parse_calls == 2
 
 
 def test_sse_events_ready_changed_and_keepalive(tmp_path):
@@ -678,6 +688,76 @@ def test_sse_all_boards_stream(tmp_path):
             assert msg["digest"] != ready_boards["two"]
         finally:
             conn.close()
+
+
+@pytest.mark.parametrize("board_filter", ["", "?board=demo"])
+@pytest.mark.parametrize("explicit", [False, True])
+def test_sse_reports_board_removal(tmp_path, board_filter, explicit):
+    board = tmp_path / "demo"
+    _write_task(board, "t-1.md", "T-1")
+    options = {"boards": {"demo": board}} if explicit else {"boards_dir": tmp_path}
+    srv = create_server(**options, port=0, poll_interval=0.1, quiet=True)
+    with _running_server(srv) as (host, port, _):
+        conn = http.client.HTTPConnection(host, port, timeout=5)
+        try:
+            conn.request("GET", "/events" + board_filter)
+            resp = conn.getresponse()
+            name, data = _read_sse_events(resp, 1, timeout=3.0)[0]
+            assert name == "ready"
+            ready = json.loads(data)
+            digest = ready["digest"] if board_filter else ready["boards"]["demo"]
+            board.rename(tmp_path / ".gone")
+            name, data = _read_sse_events(resp, 1, timeout=3.0)[0]
+            assert name == "removed"
+            assert json.loads(data) == {"board": "demo", "digest": digest}
+            assert _request(host, port, "GET", "/api/boards/demo")[0] == 404
+
+            _write_task(board, "t-2.md", "T-2")
+            name, data = _read_sse_events(resp, 1, timeout=3.0)[0]
+            assert name == "changed"
+            assert json.loads(data)["board"] == "demo"
+        finally:
+            conn.close()
+
+
+@pytest.mark.parametrize("no_body", [False, True])
+def test_live_payload_and_task_body(tmp_path, no_body):
+    board = tmp_path / "demo"
+    task = _write_task(board, "special.md", '"T/é #1"', deps=["T-2"])
+    _write_task(board, "t-2.md", "T-2", status="In Progress")
+    task.write_text(task.read_text(encoding="utf-8") + "\nBody for the first task.\n", encoding="utf-8")
+    srv = create_server(boards={"demo": board}, base_path="/tools/roadmaps", no_body=no_body,
+                        port=0, quiet=True)
+    with _running_server(srv) as (host, port, _):
+        prefix = "/tools/roadmaps"
+        query = "?status=To+Do"
+        status, _, page = _request(host, port, "GET", prefix + "/boards/demo" + query)
+        assert status == 200
+        initial = _extract_payload(page.decode())
+        status, _, raw = _request(host, port, "GET", prefix + "/api/boards/demo" + query)
+        assert status == 200
+        live = json.loads(raw)
+        assert live["digest"] == initial.pop("live_reload")["digest"]
+        assert live["name"] == "demo"
+        assert live["payload"] == initial
+        assert len(initial["tasks"]) == 1
+        assert initial["tasks"][0]["state"] == "blocked"
+        assert "body" not in initial["tasks"][0]
+
+        route = "/api/boards/%64emo/tasks/T%2F%C3%89%20%231"
+        for path in [prefix + route, route]:
+            status, _, raw = _request(host, port, "GET", path)
+            assert status == 200
+            expected = {"id": "T/É #1", "body": "Body for the first task.", "digest": live["digest"]}
+            if no_body:
+                expected.update(body=None, body_mode="none")
+            assert json.loads(raw) == expected
+            status, headers, body = _request(host, port, "HEAD", path)
+            assert status == 200 and body == b""
+            assert headers["content-length"] == str(len(raw))
+
+        for missing in ["missing/tasks/T-2", "demo/tasks/missing", "demo/tasks/%FF"]:
+            assert _request(host, port, "GET", prefix + "/api/boards/" + missing)[0] == 404
 
 
 # --- Read-only guarantee & static HTML untouched ---

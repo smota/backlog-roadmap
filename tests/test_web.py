@@ -159,9 +159,19 @@ def test_fill_requires_exact_slots_and_is_single_pass():
 def test_live_transport_only_in_served_pages():
     board = load_board(SAMPLE)
     assert "roadmapLive" not in render_html_page(board).html.replace(
-        'if (typeof roadmapLive === "function") roadmapLive(data);', ""
+        'if (typeof roadmapLive === "function") roadmapLive(data, render);', ""
     )
     assert "new EventSource" in render_html_page(board, live_reload=LIVE).html
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is required for the live script test")
+def test_live_scripts_refresh_board_and_index_in_place():
+    subprocess.run(
+        ["node", str(ROOT / "tests" / "live_web_test.cjs"),
+         str(ROOT / "src" / "backlog_roadmap" / "web" / "scripts")],
+        check=True,
+        timeout=15,
+    )
 
 
 # --- presentation contracts ---
