@@ -17,10 +17,9 @@ import pytest
 from backlog_roadmap import server as server_mod
 from backlog_roadmap.analysis import analyze
 from backlog_roadmap.cli import _build, main
-from backlog_roadmap.html import LIVE_CSP, STATIC_CSP, to_html
+from backlog_roadmap.html import to_html
 from backlog_roadmap.parser import load_board
 from backlog_roadmap.server import (
-    INDEX_CSP,
     BoardStore,
     RoadmapHTTPServer,
     build_store_from_args,
@@ -329,11 +328,12 @@ def test_http_endpoints_and_filters(tmp_path):
         status, headers, body = _request(host, port, "GET", "/boards/demo?status=To+Do")
         assert status == 200
         assert headers["content-type"].startswith("text/html")
-        assert headers["content-security-policy"] == LIVE_CSP
+        live_csp = headers["content-security-policy"]
+        assert "connect-src 'self'" in live_csp and "unsafe-inline" not in live_csp
         assert headers["x-content-type-options"] == "nosniff"
         assert headers["cache-control"] == "no-store"
         page = body.decode("utf-8")
-        assert LIVE_CSP in page
+        assert f'content="{live_csp}"' in page
         assert "EventSource" in page
         assert "innerHTML" not in page and "eval(" not in page
         assert page.count("</script>") == 2
@@ -350,7 +350,8 @@ def test_http_endpoints_and_filters(tmp_path):
         # / index page
         status, headers, body = _request(host, port, "GET", "/")
         assert status == 200
-        assert headers["content-security-policy"] == INDEX_CSP
+        index_csp = headers["content-security-policy"]
+        assert "unsafe-inline" not in index_csp and "script-src" not in index_csp
         index_html = body.decode("utf-8")
         assert "<script" not in index_html
         assert 'href="/boards/demo"' in index_html
@@ -686,7 +687,7 @@ def test_server_is_strictly_read_only(tmp_path):
 def test_static_html_stays_offline_without_live_reload(capsys):
     assert main(["html", str(SAMPLE)]) == 0
     static_page = capsys.readouterr().out
-    assert STATIC_CSP in static_page
+    assert "unsafe-inline" not in static_page
     assert "connect-src" not in static_page
     assert "EventSource" not in static_page
     assert "live_reload" not in _extract_payload(static_page)

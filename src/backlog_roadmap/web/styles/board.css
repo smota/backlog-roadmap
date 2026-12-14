@@ -1,0 +1,27 @@
+:root{--bg:#f6f7f9;--fg:#1b1f24;--muted:#57606a;--card:#fff;--edge:#6e7781;--parent:#8c959f;
+--done:#2e7d32;--ready:#1565c0;--blocked:#b8860b;--cycle:#c62828;--other:#6e7781;--hl:#8250df}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--muted:#9da7b3;--card:#161b22;--edge:#8b949e;
+--parent:#6e7681;--done:#56d364;--ready:#58a6ff;--blocked:#e3b341;--cycle:#ff7b72;--other:#8b949e;--hl:#d2a8ff}}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px system-ui,sans-serif}
+header{padding:8px 12px;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;border-bottom:1px solid var(--parent)}
+h1{font-size:16px;margin:0}
+.counts span,.legend span{white-space:nowrap}
+.legend{margin-left:auto;display:flex;gap:12px;flex-wrap:wrap;color:var(--muted)}
+.sw{display:inline-block;width:12px;height:12px;border:2px solid;border-radius:3px;vertical-align:-2px;margin-right:4px}
+.sw.done{border-color:var(--done)}.sw.ready{border-color:var(--ready)}.sw.blocked{border-color:var(--blocked)}
+.sw.cycle{border-color:var(--cycle)}.sw.other{border-color:var(--other)}
+.ln{display:inline-block;width:22px;border-top:2px solid var(--edge);vertical-align:3px;margin-right:4px}
+.ln.p{border-top-style:dashed;border-color:var(--parent)}
+#wrap{height:calc(100% - 52px)}
+svg{width:100%;height:100%;cursor:grab;touch-action:none}
+svg.drag{cursor:grabbing}
+.card rect{fill:var(--card);stroke-width:2.5}
+.card.done rect{stroke:var(--done)}.card.ready rect{stroke:var(--ready)}.card.blocked rect{stroke:var(--blocked)}
+.card.cycle rect{stroke:var(--cycle)}.card.other rect{stroke:var(--other)}
+.card text{fill:var(--fg);font-size:12px}.card .id{font-weight:700}.card .meta{fill:var(--muted);font-size:11px}
+.card{cursor:pointer}
+.dim{opacity:.18}.sel rect{stroke:var(--hl)!important;stroke-width:4}
+.edge{fill:none;stroke:var(--edge);stroke-width:1.5}.edge.p{stroke:var(--parent);stroke-dasharray:6 4}
+.edge.hl{stroke:var(--hl);stroke-width:2.5}
+marker path{fill:var(--edge)}
+#empty{padding:24px;color:var(--muted)}

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{{csp}}">
+<title>{{title}}</title>
+<style>
+{{style}}
+</style>
+</head>
+<body>
+<header>
+{{back_link}}<h1>{{heading}}</h1>
+<div class="counts" id="counts"></div>
+<div class="legend">
+<span><i class="sw done"></i>done</span><span><i class="sw ready"></i>ready</span>
+<span><i class="sw blocked"></i>blocked</span><span><i class="sw cycle"></i>in or after a cycle</span>
+<span><i class="sw other"></i>other</span>
+<span><i class="ln"></i>dependency</span><span><i class="ln p"></i>parent</span>
+</div>
+</header>
+<div id="wrap"></div>
+<script id="roadmap-data" type="application/json">{{data}}</script>
+<script>
+{{script}}
+</script>
+</body>
+</html>
