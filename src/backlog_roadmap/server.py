@@ -23,13 +23,13 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import yaml
 
 from .analysis import Analysis, analyze
-from .html import LIVE_CSP, _state, to_html
+from .html import Page, render_html_page, render_index_page
 from .model import Board
 from .parser import load_board
+from .presentation import summary_counts
 from .render import select_ids
 
 KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
-INDEX_CSP = "default-src 'none'; style-src 'unsafe-inline'"
 MIN_POLL_INTERVAL = 0.1
 DEFAULT_POLL_INTERVAL = 1.5
 DEFAULT_KEEPALIVE_INTERVAL = 15.0
@@ -208,15 +208,6 @@ def compute_board_digest(board_path: Path) -> tuple[str, str | None]:
     return hasher.hexdigest(), _format_utc(newest_ns)
 
 
-def _compute_counts(board: Board, res: Analysis) -> dict[str, int]:
-    counts = {"total": len(board.tasks), "done": 0, "ready": 0, "blocked": 0, "cycle": 0}
-    for tid in board.tasks:
-        state = _state(board, tid, res)
-        if state in counts:
-            counts[state] += 1
-    return counts
-
-
 def _filter_analysis(
     board: Board,
     res: Analysis,
@@ -283,7 +274,7 @@ class BoardStore:
         self.base_path = normalize_base_path(base_path)
         self._lock = threading.RLock()
         self._parsed: dict[str, _CachedBoard] = {}
-        self._html_cache: dict[str, OrderedDict[tuple[str, tuple[str, ...], str | None], str]] = {}
+        self._html_cache: dict[str, OrderedDict[tuple[str, tuple[str, ...], str | None], Page]] = {}
         self._analysis_cache: dict[
             str, OrderedDict[tuple[str, tuple[str, ...], str | None], dict[str, Any]]
         ] = {}
@@ -328,7 +319,7 @@ class BoardStore:
         board = load_board(path)
         res = analyze(board)
         name = read_board_name(resolve_board_root(path), key)
-        counts = _compute_counts(board, res)
+        counts = dict(summary_counts(board, res))
         snap = _CachedBoard(
             key=key,
             digest=digest,
@@ -399,7 +390,7 @@ class BoardStore:
 
     def get_html(
         self, key: str, statuses: list[str] | None = None, root: str | None = None
-    ) -> str | None:
+    ) -> Page | None:
         snap = self.get_snapshot(key)
         if snap is None:
             return None
@@ -409,10 +400,11 @@ class BoardStore:
             if bucket is not None and cache_key in bucket:
                 bucket.move_to_end(cache_key)
                 return bucket[cache_key]
-        page = to_html(
+        page = render_html_page(
             snap.board,
             statuses,
             root,
+            analysis=snap.analysis,
             live_reload={
                 "eventsUrl": f"{self.base_path}/events?board={key}",
                 "board": key,
@@ -430,8 +422,8 @@ class BoardStore:
         return page
 
 
-def render_index_html(boards: list[dict[str, Any]]) -> str:
-    """Render a minimal, self-contained HTML board index."""
+def render_board_index(boards: list[dict[str, Any]]) -> Page:
+    """Render a minimal, self-contained HTML board index with its hash-based CSP."""
     rows: list[str] = []
     for b in boards:
         name = html_mod.escape(str(b["name"]), quote=True)
@@ -454,35 +446,11 @@ def render_index_html(boards: list[dict[str, Any]]) -> str:
         body = "<ul>\n" + "\n".join(rows) + "\n</ul>"
     else:
         body = '<p class="empty">No boards configured or discovered.</p>'
-    return (
-        "<!doctype html>\n"
-        '<html lang="en">\n'
-        "<head>\n"
-        '<meta charset="utf-8">\n'
-        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f'<meta http-equiv="Content-Security-Policy" content="{INDEX_CSP}">\n'
-        "<title>Backlog roadmaps</title>\n"
-        "<style>\n"
-        ":root{--bg:#f6f7f9;--fg:#1b1f24;--muted:#57606a;--card:#fff;--border:#d0d7de;--link:#1565c0}\n"
-        "@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--muted:#9da7b3;--card:#161b22;--border:#30363d;--link:#58a6ff}}\n"
-        "body{margin:0;padding:24px;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif;max-width:760px}\n"
-        "h1{font-size:18px;margin:0 0 16px}\n"
-        "ul{list-style:none;padding:0;margin:0;display:grid;gap:10px}\n"
-        "li{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:12px 14px}\n"
-        ".title a{color:var(--link);font-weight:600;text-decoration:none}\n"
-        ".title a:hover{text-decoration:underline}\n"
-        ".key{color:var(--muted);font-size:12px;margin-left:6px}\n"
-        ".meta{color:var(--muted);font-size:12px;margin-top:4px}\n"
-        ".meta a{color:var(--muted)}\n"
-        ".empty{color:var(--muted)}\n"
-        "</style>\n"
-        "</head>\n"
-        "<body>\n"
-        "<h1>Backlog roadmaps</h1>\n"
-        f"{body}\n"
-        "</body>\n"
-        "</html>\n"
-    )
+    return render_index_page(body)
+
+
+def render_index_html(boards: list[dict[str, Any]]) -> str:
+    return render_board_index(boards).html
 
 
 def _has_traversal(raw_path: str) -> bool:
@@ -691,12 +659,8 @@ class RoadmapRequestHandler(BaseHTTPRequestHandler):
 
         if rel_path == "/":
             boards = self.server.store.list_boards()
-            self._send_html(
-                HTTPStatus.OK,
-                render_index_html(boards),
-                csp=INDEX_CSP,
-                head_only=head_only,
-            )
+            index = render_board_index(boards)
+            self._send_html(HTTPStatus.OK, index.html, csp=index.csp, head_only=head_only)
             return
 
         if rel_path == "/api/boards":
@@ -735,7 +699,7 @@ class RoadmapRequestHandler(BaseHTTPRequestHandler):
                     HTTPStatus.NOT_FOUND, {"error": "board not found"}, head_only=head_only
                 )
                 return
-            self._send_html(HTTPStatus.OK, page, csp=LIVE_CSP, head_only=head_only)
+            self._send_html(HTTPStatus.OK, page.html, csp=page.csp, head_only=head_only)
             return
 
         if len(segments) == 4 and segments[0] == "api" and segments[1] == "boards" and segments[3] == "analysis":
