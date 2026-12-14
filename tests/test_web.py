@@ -92,7 +92,8 @@ def test_index_csp_hashes_style_only():
 def test_json_data_block_is_not_executable_and_escapes_lt(tmp_path, capsys):
     (tmp_path / "tasks").mkdir()
     (tmp_path / "tasks" / "t-1 - x.md").write_text(
-        "---\nid: T-1\ntitle: '</script><img src=x onerror=alert(1)>'\nstatus: To Do\n---\n",
+        "---\nid: T-1\ntitle: '</script><img src=x onerror=alert(1)>'\nstatus: To Do\n---\n"
+        "\n</script><script>hostile body</script>\n",
         encoding="utf-8",
     )
     assert main(["html", str(tmp_path)]) == 0
@@ -100,7 +101,19 @@ def test_json_data_block_is_not_executable_and_escapes_lt(tmp_path, capsys):
     assert 'type="application/json"' in page
     assert page.count("</script>") == 2
     assert "<img" not in page
-    assert _payload(page)["tasks"][0]["title"] == "</script><img src=x onerror=alert(1)>"
+    data_block = page.split('type="application/json">', 1)[1].split("</script>", 1)[0]
+    assert "<" not in data_block
+    data = _payload(page)
+    assert data["body_mode"] == "inline"
+    assert data["tasks"][0]["title"] == "</script><img src=x onerror=alert(1)>"
+    assert data["tasks"][0]["body"] == "</script><script>hostile body</script>"
+
+    assert main(["html", str(tmp_path), "--no-body"]) == 0
+    page = capsys.readouterr().out
+    assert "hostile body" not in page
+    data = _payload(page)
+    assert data["body_mode"] == "none"
+    assert "body" not in data["tasks"][0]
 
 
 def test_static_cli_output_has_hash_csp(capsys):
@@ -164,10 +177,15 @@ def test_payload_contract_keys_and_version():
     assert data["summary"]["total"] == len(data["tasks"])
 
 
-def test_typedefs_mirror_python_contracts():
+def test_typedefs_mirror_card_graph_fields():
     js = load_asset("scripts", "typedefs.js")
+    # Task detail consumers will add these fields to the browser contract.
+    detail_fields = {
+        BoardPayload: {"body_mode"},
+        TaskPayload: {"body", "releases", "parent_id", "dependencies", "dependents"},
+    }
     for cls in (BoardPayload, BoardSummary, TaskPayload):
-        for field in get_type_hints(cls):
+        for field in set(get_type_hints(cls)) - detail_fields.get(cls, set()):
             assert re.search(rf"\b{field}\b", js), (cls.__name__, field)
 
 
@@ -182,6 +200,31 @@ def test_summary_counts_cover_full_board_not_filter():
     todo = build_board_payload(board, res, ["To Do"])
     states = {t["id"]: t["state"] for t in todo["tasks"]}
     assert states["DEMO-2"] == "blocked"
+
+
+def test_task_relationships_cover_full_board_under_filters(tmp_path):
+    tasks = tmp_path / "tasks"
+    tasks.mkdir()
+    fixtures = {
+        "T-1": "status: In Progress\n",
+        "T-2": "status: To Do\nparent_task_id: T-1\ndependencies: [T-1, UNKNOWN-1]\n"
+        "release: [Spring, Fall]\n",
+        "T-3": "status: In Progress\ndependencies: [T-2]\n",
+    }
+    for tid, fields in fixtures.items():
+        (tasks / f"{tid}.md").write_text(f"---\nid: {tid}\n{fields}---\n", encoding="utf-8")
+    board = load_board(tmp_path)
+    res = analyze(board)
+    data = build_board_payload(board, res, ["To Do"])
+    assert data["edges"] == {"dependency": [], "parent": []}
+    [visible] = data["tasks"]
+    assert visible["id"] == "T-2"
+    assert visible["state"] == "blocked"
+    assert visible["blocked_by"] == ["T-1", "UNKNOWN-1"]
+    assert visible["parent_id"] == "T-1"
+    assert visible["dependencies"] == ["T-1", "UNKNOWN-1"]
+    assert visible["dependents"] == ["T-3"]
+    assert visible["releases"] == ["Spring", "Fall"]
 
 
 def test_payload_reuses_given_analysis(monkeypatch):

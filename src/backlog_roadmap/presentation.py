@@ -1,7 +1,7 @@
 """Presentation layer shared by the HTML graph and the live server.
 
 Holds task-state classification, summary counts, and the versioned payload
-contracts. The same shapes are documented as JSDoc typedefs in
+contracts. The fields used by the card graph are documented as JSDoc typedefs in
 ``web/scripts/typedefs.js``. Payloads never carry local filesystem paths.
 """
 
@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from typing import NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 from .analysis import Analysis
 from .model import Board
 from .render import select_ids
 
 SCHEMA_VERSION = 1
+BodyMode = Literal["inline", "lazy", "none"]
 
 STATE_DONE = "done"
 STATE_CYCLE = "cycle"
@@ -43,6 +44,11 @@ class TaskPayload(TypedDict):
     source: str
     state: str
     blocked_by: list[str]
+    releases: list[str]
+    parent_id: str | None
+    dependencies: list[str]
+    dependents: list[str]
+    body: NotRequired[str]
 
 
 class ProblemPayload(TypedDict):
@@ -65,6 +71,7 @@ class LiveReloadPayload(TypedDict):
 
 class BoardPayload(TypedDict):
     schema_version: int
+    body_mode: BodyMode
     summary: BoardSummary
     tasks: list[TaskPayload]
     layers: list[list[str]]
@@ -126,6 +133,8 @@ def build_board_payload(
     res: Analysis,
     statuses: list[str] | None = None,
     root: str | None = None,
+    *,
+    body_mode: BodyMode = "inline",
 ) -> BoardPayload:
     """Card-graph payload limited to the tasks the filters keep.
 
@@ -137,24 +146,34 @@ def build_board_payload(
         keep,
         key=lambda t: (board.tasks[t].ordinal is None, board.tasks[t].ordinal or 0, t),
     )
+    dependents: dict[str, list[str]] = {}
+    for dependency, dependent in res.dep_edges:
+        dependents.setdefault(dependency, []).append(dependent)
+
     tasks: list[TaskPayload] = []
     for tid in ordered:
         t = board.tasks[tid]
-        tasks.append(
-            {
-                "id": t.id,
-                "title": t.title,
-                "status": t.status,
-                "labels": list(t.labels),
-                "priority": t.priority,
-                "source": t.source,
-                "state": task_state(board, tid, res),
-                "blocked_by": list(res.blocked.get(tid, [])),
-            }
-        )
+        task: TaskPayload = {
+            "id": t.id,
+            "title": t.title,
+            "status": t.status,
+            "labels": list(t.labels),
+            "priority": t.priority,
+            "source": t.source,
+            "state": task_state(board, tid, res),
+            "blocked_by": list(res.blocked.get(tid, [])),
+            "releases": list(t.releases),
+            "parent_id": t.parent_id,
+            "dependencies": list(t.dependencies),
+            "dependents": dependents.get(tid, []),
+        }
+        if body_mode == "inline":
+            task["body"] = t.body
+        tasks.append(task)
     layers = [[t for t in layer if t in keep] for layer in res.layers]
     return {
         "schema_version": SCHEMA_VERSION,
+        "body_mode": body_mode,
         "summary": summarize(t["state"] for t in tasks),
         "tasks": tasks,
         "layers": [layer for layer in layers if layer],
@@ -169,6 +188,7 @@ def build_board_payload(
 
 __all__ = [
     "SCHEMA_VERSION",
+    "BodyMode",
     "BoardPayload",
     "BoardSummary",
     "TaskPayload",

@@ -254,6 +254,23 @@ def test_build_store_positional_and_overrides(tmp_path):
 # --- HTTP API, HTML, CSP, base-path, errors ---
 
 
+@pytest.mark.parametrize(("flags", "mode"), [([], "lazy"), (["--no-body"], "none")])
+def test_serve_cli_body_mode(tmp_path, flags, mode):
+    path = _write_task(tmp_path, "t-1.md", "T-1")
+    with path.open("a", encoding="utf-8") as file:
+        file.write("\nPrivate task description\n")
+    args = _build().parse_args(["serve", "--board", f"demo={tmp_path}", "--port", "0", *flags])
+    store, host, port, interval = build_store_from_args(args)
+    srv = RoadmapHTTPServer((host, port), store, poll_interval=interval, quiet=True)
+    with _running_server(srv) as (host, port, _):
+        status, _, body = _request(host, port, "GET", "/boards/demo")
+        assert status == 200
+        assert b"Private task description" not in body
+        data = _extract_payload(body.decode("utf-8"))
+        assert data["body_mode"] == mode
+        assert "body" not in data["tasks"][0]
+
+
 def test_http_endpoints_and_filters(tmp_path):
     boards_dir = tmp_path / "boards"
     demo_dir = boards_dir / "demo" / "backlog"

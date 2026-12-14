@@ -26,8 +26,10 @@ def _build() -> argparse.ArgumentParser:
     h.add_argument("-o", "--output", help="output file (default: stdout)")
     h.add_argument("--status", action="append", help="keep only this status (repeatable)")
     h.add_argument("--root", help="keep only the connected component of this task ID")
+    h.add_argument("--no-body", action="store_true", help="omit Markdown task bodies")
     s = sub.add_parser("serve", help="run a read-only HTTP server with live reload")
     s.add_argument("board_dir", nargs="?", help="optional single Backlog.md board directory")
+    s.add_argument("--no-body", action="store_true", help="disable Markdown task bodies")
     s.add_argument(
         "--board",
         action="append",
@@ -88,7 +90,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "html":
             from .html import to_html
 
-            page = to_html(board, args.status, args.root)
+            page = to_html(
+                board, args.status, args.root, body_mode="none" if args.no_body else "inline"
+            )
             if args.output:
                 with open(args.output, "w", encoding="utf-8", newline="\n") as fh:
                     fh.write(page)
